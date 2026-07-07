@@ -146,11 +146,14 @@ export async function runGeneration({ prdText, providerId = 'rule', scope = 'all
     /* ---- 架构模块（BOM/拓扑快照，可独立编辑与导出） ---- */
     if ((scope === 'all') && plan.architecture) {
       const scheme = plan.architecture.schemeId ? getArchitecture(plan.architecture.schemeId) : null;
+      // plan 可携带接地 BOM（如 LLM 经 compdb search_parts 查到的真实件），优先于方案库快照
+      const planBom = Array.isArray(plan.architecture.bom) && plan.architecture.bom.length
+        ? plan.architecture.bom : null;
       draft.modules.architecture = {
         schemeId: plan.architecture.schemeId,
         rationale: plan.architecture.rationale || '',
         alternatives: plan.architecture.alternatives || [],
-        bom: scheme ? JSON.parse(JSON.stringify(scheme.bom)) : [],
+        bom: JSON.parse(JSON.stringify(planBom || (scheme ? scheme.bom : []))),
         topology: scheme ? JSON.parse(JSON.stringify(scheme.topology)) : { nodes: [], edges: [] },
         signal_flows: scheme ? JSON.parse(JSON.stringify(scheme.signal_flows || [])) : [],
       };

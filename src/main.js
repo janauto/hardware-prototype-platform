@@ -21,6 +21,11 @@ import { runGeneration } from './gen/pipeline.js';
 registerProvider(ruleProvider);
 registerProvider(llmProvider);
 
+/* ---------- 切面②：真实器件检索后端（compdb，惰性连接，不可达时消费方自行降级） ---------- */
+import { setPartsBackend } from './domain/library-index.js';
+import { compdbPartsBackend } from './services/compdb-client.js';
+setPartsBackend(compdbPartsBackend());
+
 /* ---------- 引擎 → 视图 钩子 ---------- */
 engine.setHooks({
   onLog: panels.log,

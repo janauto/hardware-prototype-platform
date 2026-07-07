@@ -330,7 +330,26 @@ export function renderExport() {
       <button class="mini-btn" data-download="${id}">↓ JSON</button>
     </div>`).join('');
 
+  // compdb 实料化区块（切面：元器件库对接，服务端为 comp mcp serve --transport http）
+  const mz = ir.modules.architecture.compdb;
+  const lvColor = { green: 'var(--accent-green, #10b981)', yellow: '#f59e0b', red: '#ef4444' };
+  const mzStatus = mz?.summary
+    ? `<div class="regen-hint">上次实料化：校验 <b style="color:${lvColor[mz.summary.verifyLevel] || 'inherit'}">${esc(mz.summary.verifyLevel || '-')}</b>
+       · 单套 ¥${mz.summary.totalPerUnit ?? '-'} @${mz.summary.qty} · ${new Date(mz.summary.at).toLocaleTimeString()}</div>`
+    : `<div class="regen-hint">把参考 BOM 落到 61 万件真实库：锚定/选型 + 红黄绿校验 + 报价 + 供应链风险。<br>需先启动：<code>comp mcp serve --transport http</code></div>`;
+  const compdbBox = `
+    <div class="export-card" id="compdb-box">
+      <div class="export-info">
+        <div class="export-name">⛓ BOM 实料化（compdb）</div>
+        <div class="binding-meta" style="margin-top:4px"><span style="width:44px">Server</span>
+          <input id="compdb-url" class="prop-input" style="font-size:10px;padding:4px 6px" value="${esc(localStorage.getItem('protosim.compdb.url') || 'http://127.0.0.1:8420/mcp')}"></div>
+        ${mzStatus}
+      </div>
+      <button class="mini-btn" id="compdb-run">实料化</button>
+    </div>`;
+
   el.innerHTML = `
+    ${compdbBox}
     <div class="export-list">${cards}</div>
     <div class="export-card import-card">
       <div class="export-info">
@@ -360,6 +379,31 @@ export function renderExport() {
       }
     } catch (err) { flash('预览失败: ' + err.message, 'warn'); }
   }));
+  el.querySelector('#compdb-url').addEventListener('change', ev => {
+    localStorage.setItem('protosim.compdb.url', ev.target.value.trim());
+  });
+  el.querySelector('#compdb-run').addEventListener('click', async ev => {
+    const btn = ev.currentTarget;
+    const url = el.querySelector('#compdb-url').value.trim();
+    localStorage.setItem('protosim.compdb.url', url);
+    btn.disabled = true;
+    setStatus('实料化中…', 'sim');
+    try {
+      const { CompdbClient } = await import('../services/compdb-client.js');
+      const { materializeBom, applyMaterialization } = await import('../services/compdb-materialize.js');
+      const client = new CompdbClient(url);
+      const result = await materializeBom({ ir: store.get(), client, onStatus: m => setStatus(m, 'sim') });
+      applyMaterialization(store, result);
+      setStatus('就绪', 'active');
+      flash(`实料化完成：${result.resolved} 行真实器件${result.unresolved ? `，${result.unresolved} 行保留参考件` : ''}；校验 ${result.summary.verifyLevel || '-'}，单套 ¥${result.summary.totalPerUnit ?? '-'} —— 推理页有逐项理由`);
+    } catch (err) {
+      setStatus('实料化失败', 'warn');
+      flash(`实料化失败: ${err.message}`, 'warn');
+      console.error(err);
+    } finally {
+      btn.disabled = false;
+    }
+  });
   el.querySelector('#import-file').addEventListener('change', ev => {
     const file = ev.target.files[0];
     if (!file) return;

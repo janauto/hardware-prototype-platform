@@ -72,6 +72,25 @@ export const EXPORTERS = {
       return { filename: 'module-firmware.json', data: wrap('firmware', fw) };
     },
   },
+  bom_compdb: {
+    name: '实料 BOM（compdb）', desc: 'compdb Bom 契约 JSON（JSON 即 YAML，可直接 comp verify / comp bom price）',
+    build: ir => {
+      const rows = (ir.modules.architecture.bom || []).filter(r => r.compdb?.status === 'resolved');
+      return {
+        filename: 'bom.compdb.json',
+        data: {
+          project: ir.meta.name || 'proto-sim',
+          generated_at: ir.modules.architecture.compdb?.summary?.at || stamp(),
+          ...(rows.length ? {} : { note: '尚未实料化：在「导出」页点「实料化」后 lines 才有内容' }),
+          lines: rows.map(r => ({
+            role: r.id, ident: r.compdb.ident, mpn: r.compdb.mpn,
+            qty: r.compdb.qty || 1, domain: r.compdb.domain || null,
+            notes: r.role || null,
+          })),
+        },
+      };
+    },
+  },
   project: {
     name: '整工程存档', desc: '完整 IR（可重新导入）',
     build: ir => ({ filename: `${(ir.meta.name || 'proto').replace(/\s+/g, '_')}.protosim.json`, data: ir }),

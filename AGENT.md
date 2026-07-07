@@ -71,6 +71,9 @@ src/
 ├── modules/
 │   ├── exporters.js        # ★ 模块化导出注册表 EXPORTERS
 │   └── structure.js        # 结构原型预留（切面③，已含约束推导）
+├── services/
+│   ├── compdb-client.js    # compdb MCP 最小客户端（streamable HTTP，零依赖 fetch）
+│   └── compdb-materialize.js # ★ BOM 实料化：参考 BOM → 61 万件真实库（切面⑤，已接通）
 └── ui/
     ├── ops.js              # ★ UI 原子操作层（一切修改收敛为 patch）
     ├── render.js           # 视口/设备/手机/拓扑渲染（纯函数）+ 交互事件
@@ -122,9 +125,16 @@ docs/legacy/                # v1.0 原始代码存档（仅供考古，勿引用
 
 ## 5. 扩展切面（为之后的扩展预留的位置）
 
-### 切面① 接入大模型（已就绪，填 Key 即用）
+### 切面① 接入大模型（已就绪，填 Key 即用；已升级 tool-use 循环）
 UI 路径：「推理」页 → 选「大模型生成器」→「⚙ 配置模型」→ 填 vendor/API Key/模型名 → 一键生成。
 harness 已完成：目录注入 prompt（约束生成空间，杜绝幻觉组件）、JSON 容错解析、`validatePlan` + 组件类型合法性检查、**失败带错误清单回喂重试**（v0 AutoFix 模式）。
+
+v2.1 起为 **tool-use 循环**（路线图 P1 完成，双端点 Anthropic/OpenAI 均支持）：
+- `search_parts`：生成过程中检索 compdb 真实器件（切面② parts 通道可达时自动注入），
+  plan 可携带**接地 BOM**（`architecture.bom` 行带 `compdb:{ident,...}`），管线优先落库它
+- `validate_plan`：与落库校验同源的自检工具，模型先自检再交卷
+- **接地防幻觉**：BOM 行引用的 `compdb.ident` 必须出自本轮 `search_parts` 返回，
+  否则剥掉 compdb 字段降级为参考件并记入 trace（`groundBom()`，tests/test-llm-tooluse.mjs 有全覆盖）
 
 **新增自定义生成器**（任何引擎：本地模型/多 Agent/云服务）：
 ```js
@@ -136,12 +146,15 @@ export const myProvider = {
 // 2. 注册（src/main.js）
 registerProvider(myProvider);   // UI 自动出现选项，其余零改动
 ```
-演进方向（见竞品调研启示 7）：把单次 JSON 生成升级为 tool-use 循环
-（`searchParts` / `getReferenceDesigns` / `validateDesign` / `applyPatch`），
-契约不变，只改 `llm.js` 内部。
 
-### 切面② 元器件库 Embedding 向量化（一键填充）
-入口：`src/domain/library-index.js`。实现 `EmbeddingBackend` 并注入即启用混合检索：
+### 切面② 元器件库检索（parts 通道已接 compdb；Embedding 通道预留）
+入口：`src/domain/library-index.js`。**两个层次**：
+- **组件类型检索**（词法+向量）：往画布摆什么 —— Embedding 通道见下
+- **真实器件检索**（parts 通道，已接通）：BOM 里买什么 ——
+  `setPartsBackend(compdbPartsBackend())` 已在 main.js 注册（惰性连接），
+  `searchParts(query)` 走 compdb 61 万件 FTS；消费方：llm.js 的 `search_parts` 工具
+
+实现 `EmbeddingBackend` 并注入即启用混合检索：
 ```js
 import { setEmbeddingBackend } from './domain/library-index.js';
 await setEmbeddingBackend({
@@ -173,6 +186,41 @@ myformat: {
 },
 // 「导出」面板自动出现卡片，零 UI 改动
 ```
+
+### 切面⑤ BOM 实料化（compdb 元器件库，已接通）
+
+把架构模块的**参考 BOM**（纸上型号）落到 compdb 的 61 万件真实库：
+可买（LCSC 编号/库存/价格阶梯）、可校验（8 规则红黄绿）、可评估（供应链风险分）。
+
+```bash
+# 服务端（compdb 仓库内，一次性启动）
+./comp mcp serve --transport http --port 8420    # 端点 http://127.0.0.1:8420/mcp
+# 平台侧：「导出」页 →「⛓ BOM 实料化」→ 点「实料化」
+```
+
+数据流（全部经 `services/`，UI 只做触发与展示）：
+
+```
+architecture.bom（参考件）
+  │  classifyRow()：×N 数量解析 + 型号 token + 品类映射（纯函数）
+  ├─ 锚定通道：search_components(型号) → 精确落到真实件
+  ├─ 选型通道：select_bom(spec)      → 确定性求解（top3 备选 + 分数 → trace.alternatives）
+  ▼
+verify_bom（红黄绿）+ price_bom + bom_risk
+  │  applyMaterialization()：一个事务 = 一次撤销单元
+  ▼
+architecture.bom 回填（保留行 id → 拓扑引用不断）+ architecture.compdb 汇总 + trace 追加
+```
+
+**边界（刻意为之，勿"顺手"扩大）**：
+- 映射不到且锚定不中的行（电芯/屏模组等库内弱覆盖品类）保留参考件并写明原因，**绝不盲选**
+- 只读集成：不调用 `add_private_component`，浏览器不写真实库
+- 实料化选出的 MCU **不改变**固件生成目标（固件仍绑 AW31N，见「新增固件生成目标」）
+- IR 尚无引脚级电气层，电压域从架构方案 `power` 字段推导；verify 黄级=数据不足，如实呈现
+- compdb server 未启动 → 按钮报错并给启动指引，平台其余功能不受影响
+
+导出：「实料 BOM（compdb）」导出 `bom.compdb.json`（compdb Bom 契约；JSON 即 YAML，
+可直接 `comp verify` / `comp bom price` 复核）。测试：`node tests/test-compdb-bom.mjs`（mock client，离线）。
 
 ### 新增组件（元器件/App 控件）
 在 `src/domain/components.js` 的 `HARDWARE` / `APP_WIDGETS` 加一项：
@@ -219,9 +267,10 @@ gps: {
 - [ ] **P0 分享即传播**：只读分享链接（IR 序列化进 URL hash 或粘贴到静态托管），对标 Figma 链接在"客户-方案商"间流转
 - [ ] **P0 校验-修复环加深**：I2C 地址冲突、电平匹配、供电预算 ERC（华秋DFM 式"大项/细项+参数模板"组织）
 - [ ] **P1 引脚级连接**：实体加 `pins[]`（name/role/direction），bindings 之外增加电气连接层，向 Wokwi `part:pin` 四元组看齐 → Wokwi 兼容导出
-- [ ] **P1 LLM tool-use 化**：单次 JSON → 工具循环（searchParts/validateDesign/applyPatch）
+- [x] **P1 LLM tool-use 化**：工具循环（search_parts/validate_plan）+ BOM 接地防幻觉（applyPatch 工具待做）
 - [ ] **P1 新国标合规检查器**：充电宝模板显性卖点（2025-2026 换代窗口）
-- [ ] **P2 元器件库向量化 + 立创商城 API**（切面②）
+- [x] **BOM 实料化：compdb 元器件库对接**（切面⑤）——61 万件真实库存/价格/风险 + 8 规则校验
+- [ ] **P2 元器件库向量化 + 立创商城 API**（切面②，可复用 compdb 的 search_components 通道）
 - [ ] **P2 结构原型 OpenSCAD 生成**（切面③）
 - [ ] **P2 多方案并行生成对比**（Quilter"多候选+评分"交互）
 

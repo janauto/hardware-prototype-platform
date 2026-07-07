@@ -15,12 +15,19 @@
  *     async embed(texts: string[]): Promise<number[][]>  // 返回归一化向量
  *   }
  * 接入示例见 AGENT.md「接入元器件库 Embedding」。
+ *
+ * 真实器件通道（切面②的另一半，已接 compdb）：
+ *   PartsBackend 契约：{ id: string, async searchParts(query, {limit}) → ComponentSummary[] }
+ *   词法/向量通道检索的是**平台组件类型**（往画布摆什么），
+ *   parts 通道检索的是**真实器件**（BOM 里买什么）——两个层次，互不替代。
+ *   消费方：llm.js 的 search_parts 工具、未来的属性面板实料候选。
  * ============================================================ */
 
 import { CATALOG, PLATFORMS } from './components.js';
 
 let embeddingBackend = null;
 let vectorIndex = null; // [{type, vector}]
+let partsBackend = null;
 
 /** 组件被向量化的语料：name + desc + aliases + tags */
 export function corpusOf(type) {
@@ -42,6 +49,16 @@ export async function setEmbeddingBackend(backend) {
 }
 
 export function hasEmbedding() { return !!embeddingBackend; }
+
+/** 注入真实器件检索后端（compdb 等）；传 null 卸载 */
+export function setPartsBackend(backend) { partsBackend = backend; }
+export function getPartsBackend() { return partsBackend; }
+
+/** 检索真实器件（无后端时返回 null，调用方自行降级） */
+export async function searchParts(query, { limit = 5 } = {}) {
+  if (!partsBackend) return null;
+  return partsBackend.searchParts(query, { limit });
+}
 
 function cosine(a, b) {
   let dot = 0;

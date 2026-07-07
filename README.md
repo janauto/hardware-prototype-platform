@@ -50,8 +50,9 @@ python3 -m http.server 8090     # 或 npm start
 - **双生成引擎**：内置规则引擎（离线可用）+ LLM 生成器（**填入 API Key 即用**，支持 Anthropic / OpenAI 兼容端点，含校验-回喂重试）
 - **原子化修改**：所有编辑都是对单一 JSON 数据源（Prototype IR）的 patch 操作，无限撤销/重做
 - **锁定与局部重新生成**：🔒 锁定手工修改的实体，按模块（硬件/App/联动）重新生成时自动保留
-- **模块化导出**：9 种独立 JSON 导出 + 整工程存档/回载（`.protosim.json`）
+- **模块化导出**：10 种独立 JSON 导出 + 整工程存档/回载（`.protosim.json`）
 - **真实器件数据**：芯片库来自真实 SDK/Datasheet（杰理 AW31N、英集芯 IP5328/IP5389…），固件生成用真实 API
+- **BOM 实料化（compdb）**：一键把参考 BOM 落到 [compdb](https://github.com/janauto/compdb) 61 万件真实库——LCSC 编号/库存/价格 + 8 规则红黄绿校验 + 供应链风险，选型备选与分数进推理链
 - **预留扩展切面**：元器件库 Embedding 向量化检索、结构原型（OpenSCAD/KCL）自动生成 —— 见 [AGENT.md](./AGENT.md)
 
 ## 接入大模型
@@ -65,8 +66,25 @@ python3 -m http.server 8090     # 或 npm start
 | 模型 | 如 `claude-sonnet-5` / `gpt-4o` |
 | Base URL | 留空用官方；本地代理填自己的 |
 
-harness 已内置：组件目录注入（约束生成空间）、JSON 校验、错误回喂自动重试。
+harness 已内置：组件目录注入（约束生成空间）、JSON 校验、错误回喂自动重试，
+以及 **tool-use 循环**——生成过程中模型可调 `search_parts`（compdb 真库检索，BOM 直接接地到
+真实器件，带防幻觉校验）与 `validate_plan`（交卷前自检）。
 自定义生成引擎只需实现 `GeneratorProvider` 契约并注册一行 —— 见 [AGENT.md §5](./AGENT.md)。
+
+## 接入真实元器件库（BOM 实料化）
+
+让 PRD 生成的原型**真正可落地**：BOM 从"纸上型号"变成可下单的真实器件。
+
+```bash
+# 1. 服务端：compdb 仓库内启动（一次即可，数据不出本机）
+./comp mcp serve --transport http --port 8420
+
+# 2. 平台：「导出」页 →「⛓ BOM 实料化」→ 实料化
+```
+
+产出：每行真实 LCSC 编号/库存/单价，整套 BOM 过 8 条工程校验（电压域/I2C 地址/生命周期…），
+单套报价与供应链风险分；选型的 top3 备选和分数写进「推理」页。导出的 `bom.compdb.json`
+可直接用 `comp verify` / `comp bom price` 复核。库内弱覆盖的行（电芯/屏模组）保留参考件并注明原因。
 
 ## 项目结构
 
@@ -76,8 +94,9 @@ src/
 ├── gen/         生成管线 · 规则/LLM 生成器 · 固件生成
 ├── domain/      组件目录 · 芯片库 · 方案库 · 检索索引 · 示例 PRD
 ├── modules/     模块化导出器 · 结构原型(预留)
+├── services/    compdb 对接：MCP HTTP 客户端 · BOM 实料化
 └── ui/          原子操作层 · 渲染 · 面板
-tests/           无头回归测试（node tests/test-pipeline.mjs）
+tests/           无头回归测试（npm test）
 docs/legacy/     v1.0 代码存档
 ```
 
