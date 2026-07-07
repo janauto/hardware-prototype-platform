@@ -518,3 +518,69 @@ body {
     .right-panel { width: 300px; }
     .toolbar-log { display: none; }
 }
+
+/* ============================================================
+ * v2.0 新增：推理链 / 模块导出 / 锁定 / 生成器配置
+ * ============================================================ */
+
+/* ---- 示例栏（PRD 页） ---- */
+.sample-bar { display: flex; gap: 6px; padding: 8px 12px 0; flex-wrap: wrap; }
+
+/* ---- 锁定标识 ---- */
+.lock-badge { position: absolute; top: -6px; right: -6px; font-size: 11px; z-index: 5; filter: drop-shadow(0 0 4px rgba(251,191,36,.8)); }
+.device.locked, .app-widget.locked { outline: 1px dashed rgba(251,191,36,.5); outline-offset: 2px; }
+.mini-btn.locked-on { border-color: #fbbf24; color: #fbbf24; }
+.binding-item.locked { border-left: 2px solid #fbbf24; }
+.binding-lock { background: none; border: none; cursor: pointer; font-size: 10px; margin-left: auto; opacity: .7; }
+.binding-lock:hover { opacity: 1; }
+
+/* ---- 生成来源（属性页） ---- */
+.origin-box { background: rgba(0,217,255,.05); border: 1px solid rgba(0,217,255,.15); border-radius: 6px; padding: 8px; font-size: 10px; }
+.origin-by { color: var(--text-muted, #8b95a8); margin-bottom: 4px; }
+.origin-why { color: var(--accent-cyan, #00d9ff); line-height: 1.5; }
+.origin-req { color: var(--text-muted, #8b95a8); margin-top: 3px; font-size: 9px; }
+
+/* ---- 生成器选择/配置（推理页） ---- */
+.provider-box { padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,.06); display: flex; flex-direction: column; gap: 6px; }
+.provider-opt { display: flex; align-items: center; gap: 6px; font-size: 11px; padding: 5px 8px; border: 1px solid rgba(255,255,255,.08); border-radius: 6px; cursor: pointer; color: var(--text-muted, #8b95a8); }
+.provider-opt.active { border-color: var(--accent-cyan, #00d9ff); color: var(--accent-cyan, #00d9ff); background: rgba(0,217,255,.06); }
+.provider-opt input { accent-color: var(--accent-cyan, #00d9ff); }
+.llm-form { border: 1px solid rgba(139,92,246,.25); border-radius: 6px; padding: 8px; background: rgba(139,92,246,.05); }
+.llm-form select, .llm-form input { flex: 1; background: rgba(0,0,0,.3); border: 1px solid rgba(255,255,255,.1); color: inherit; border-radius: 4px; font-size: 10px; padding: 4px 6px; font-family: inherit; }
+.llm-form.hidden { display: none; }
+
+/* ---- 重新生成栏 ---- */
+.regen-bar { display: flex; align-items: center; gap: 6px; padding: 10px 12px 2px; }
+.regen-hint { font-size: 9px; color: var(--text-muted, #8b95a8); padding: 2px 12px 8px; border-bottom: 1px solid rgba(255,255,255,.06); }
+
+/* ---- 推理链 ---- */
+.trace-list { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+.trace-step { border: 1px solid rgba(255,255,255,.08); border-radius: 8px; padding: 10px; background: rgba(255,255,255,.02); position: relative; }
+.trace-step::before { content: ''; position: absolute; left: -1px; top: 10px; bottom: 10px; width: 2px; background: var(--accent-cyan, #00d9ff); border-radius: 2px; opacity: .6; }
+.trace-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.trace-stage { font-size: 9px; padding: 2px 7px; border-radius: 10px; background: rgba(0,217,255,.12); color: var(--accent-cyan, #00d9ff); letter-spacing: 1px; }
+.trace-stage.stage-architecture { background: rgba(139,92,246,.15); color: #a78bfa; }
+.trace-stage.stage-logic { background: rgba(16,185,129,.12); color: #34d399; }
+.trace-stage.stage-app { background: rgba(251,191,36,.12); color: #fbbf24; }
+.trace-title { font-size: 11px; font-weight: 600; }
+.trace-conf { margin-left: auto; font-size: 9px; color: var(--text-muted, #8b95a8); border: 1px solid rgba(255,255,255,.12); padding: 1px 6px; border-radius: 8px; }
+.trace-decision { font-size: 11px; line-height: 1.6; color: #d8e0ee; }
+.trace-reasons { margin-top: 6px; }
+.trace-reason { font-size: 10px; color: var(--text-muted, #8b95a8); line-height: 1.6; }
+.trace-alts { margin-top: 6px; border-top: 1px dashed rgba(255,255,255,.08); padding-top: 6px; }
+.trace-alt { font-size: 10px; color: #f87171; opacity: .85; line-height: 1.6; }
+.trace-meta { margin-top: 6px; font-size: 9px; color: var(--text-muted, #8b95a8); opacity: .6; }
+
+/* ---- 模块导出 ---- */
+.export-list { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; }
+.export-card { display: flex; align-items: center; gap: 6px; border: 1px solid rgba(255,255,255,.08); border-radius: 8px; padding: 8px 10px; background: rgba(255,255,255,.02); }
+.export-card:hover { border-color: rgba(0,217,255,.3); }
+.export-info { flex: 1; min-width: 0; }
+.export-name { font-size: 11px; font-weight: 600; }
+.export-count { font-size: 9px; color: var(--accent-cyan, #00d9ff); border: 1px solid rgba(0,217,255,.3); padding: 0 5px; border-radius: 8px; margin-left: 4px; }
+.export-desc { font-size: 9px; color: var(--text-muted, #8b95a8); margin-top: 2px; }
+.import-card { margin: 0 12px 8px; border-style: dashed; }
+#export-preview { margin: 0 12px 12px; max-height: 300px; }
+
+/* ---- 撤销/重做禁用态 ---- */
+.action-btn:disabled { opacity: .35; cursor: not-allowed; }

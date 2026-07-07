@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PROTO//SIM — 硬件原型联动验证平台</title>
+    <title>PROTO//SIM — PRD 一键生成硬件原型平台</title>
     <link rel="stylesheet" href="styles.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16,7 +16,7 @@
             <div class="logo">
                 <span class="logo-icon">◆</span>
                 <span class="logo-text">PROTO<span class="logo-slash">//</span>SIM</span>
-                <span class="logo-sub">硬件原型联动验证平台</span>
+                <span class="logo-sub">PRD 一键生成硬件原型 · v2.0</span>
             </div>
             <div class="header-status">
                 <span class="status-indicator active" id="status-dot"></span>
@@ -35,7 +35,7 @@
                 <div class="panel-content" id="library-content"><!-- 由 JS 渲染 --></div>
             </aside>
 
-            <!-- Center: Viewport Grid (Rhino-style) -->
+            <!-- Center: Viewport Grid -->
             <main class="center-stage">
                 <div class="stage-toolbar">
                     <div class="stage-tools-left">
@@ -49,7 +49,7 @@
                         <button class="stage-btn layout-btn" data-layout="4">⊞</button>
                     </div>
                     <div class="stage-tools-right">
-                        <span class="sim-hint" id="sim-hint">提示：点硬件板上的按键，看手机联动</span>
+                        <span class="sim-hint" id="sim-hint">提示：点 USB-C 充电，拖温度 >45℃ 触发过温保护</span>
                     </div>
                 </div>
                 <div class="viewport-grid layout-2" id="viewport-grid"><!-- 视口由 JS 渲染 --></div>
@@ -61,8 +61,8 @@
                     <button class="tab-btn active" data-tab="props">属性</button>
                     <button class="tab-btn" data-tab="bindings">联动</button>
                     <button class="tab-btn" data-tab="prd">PRD</button>
-                    <button class="tab-btn" data-tab="json">状态机</button>
-                    <button class="tab-btn" data-tab="code">代码</button>
+                    <button class="tab-btn" data-tab="trace">推理</button>
+                    <button class="tab-btn" data-tab="export">导出</button>
                 </div>
 
                 <div class="tab-content" id="tab-props">
@@ -85,43 +85,38 @@
                 <div class="tab-content hidden" id="tab-prd">
                     <div class="panel-header sub">
                         <h3>产品需求文档</h3>
-                        <button class="mini-btn" id="load-sample">载入示例</button>
                     </div>
+                    <div class="sample-bar" id="sample-bar"><!-- 示例按钮由 JS 渲染 --></div>
                     <textarea class="prd-editor" id="prd-input" placeholder="# 产品需求文档（PRD）
 
 ## 功能描述
 描述产品的核心功能与交互...
 
 ## 硬件模块
-- 按键：用户输入触发
-- LED 指示灯：状态显示
-- 蜂鸣器：提示音
-- 温度传感器：环境监测
-- OLED 屏：本地显示
+- 电池组：10000mAh
+- USB-C：PD 输入
+- 温度传感器：过温保护
 
 ## 上位机
-- iOS App：远程查看温度、控制开关
+- iOS App：远程监控
 
 ## 交互流程
-1. 用户按下按键 → LED 切换 + 蜂鸣
-2. 温度变化 → OLED 显示 + 手机 App 同步
-3. 手机 App 开关 → 控制硬件"></textarea>
+1. USB-C 接入 → 充电
+2. 温度 >45℃ → 过温保护"></textarea>
                 </div>
 
-                <div class="tab-content hidden" id="tab-json">
+                <div class="tab-content hidden" id="tab-trace">
                     <div class="panel-header sub">
-                        <h3>状态机 JSON</h3>
-                        <button class="mini-btn" id="copy-json">复制</button>
+                        <h3>推理链 · 生成器</h3>
                     </div>
-                    <pre class="code-viewer" id="json-output">{ }</pre>
+                    <div class="panel-content" id="trace-content"></div>
                 </div>
 
-                <div class="tab-content hidden" id="tab-code">
+                <div class="tab-content hidden" id="tab-export">
                     <div class="panel-header sub">
-                        <h3>固件骨架</h3>
-                        <button class="mini-btn" id="copy-code">复制</button>
+                        <h3>模块化导出</h3>
                     </div>
-                    <pre class="code-viewer" id="code-output">// 点击底部「导出代码」生成</pre>
+                    <div class="panel-content" id="export-content"></div>
                 </div>
             </aside>
         </div>
@@ -129,18 +124,18 @@
         <!-- Bottom Toolbar -->
         <footer class="bottom-toolbar">
             <div class="toolbar-section">
-                <button class="action-btn demo" id="btn-powerbank"><span class="ab-icon">🔋</span> 充电宝Demo</button>
-                <button class="action-btn" id="btn-parse-prd"><span class="ab-icon">⚡</span> 解析PRD</button>
-                <button class="action-btn" id="btn-topology"><span class="ab-icon">◈</span> 生成拓扑</button>
-                <button class="action-btn primary" id="btn-simulate"><span class="ab-icon">▶</span> 运行模拟</button>
-                <button class="action-btn" id="btn-export"><span class="ab-icon">↓</span> 导出代码</button>
+                <button class="action-btn demo" id="btn-demo"><span class="ab-icon">🔋</span> 充电宝Demo</button>
+                <button class="action-btn primary" id="btn-generate"><span class="ab-icon">⚡</span> 一键生成</button>
+                <button class="action-btn" id="btn-simulate"><span class="ab-icon">▶</span> 运行模拟</button>
+                <button class="action-btn ghost" id="btn-undo" title="撤销 (⌘Z)"><span class="ab-icon">↶</span> 撤销</button>
+                <button class="action-btn ghost" id="btn-redo" title="重做 (⇧⌘Z)"><span class="ab-icon">↷</span> 重做</button>
                 <button class="action-btn ghost" id="btn-clear"><span class="ab-icon">⌫</span> 清空</button>
             </div>
             <div class="toolbar-log" id="event-log">
                 <span class="log-line log-muted">事件日志…</span>
             </div>
             <div class="toolbar-info">
-                <span class="info-item">设备 <b id="stat-devices">0</b></span>
+                <span class="info-item">实体 <b id="stat-devices">0</b></span>
                 <span class="info-divider">·</span>
                 <span class="info-item">联动 <b id="stat-bindings">0</b></span>
                 <span class="info-divider">·</span>
@@ -149,12 +144,6 @@
         </footer>
     </div>
 
-    <script src="chipdb.js"></script>
-    <script src="architecture.js"></script>
-    <script src="library.js"></script>
-    <script src="engine.js"></script>
-    <script src="prd.js"></script>
-    <script src="codegen_enhanced.js"></script>
-    <script src="app.js"></script>
+    <script type="module" src="src/main.js"></script>
 </body>
 </html>

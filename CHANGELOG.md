@@ -1,5 +1,38 @@
 # CHANGELOG — 版本更新日志
 
+## [v2.0.0] - 2026-07-06
+
+### 🏗 架构级重构：从"演示工具"到"可接入模型的生成 harness"
+
+以「PRD 一键生成 + 可解释 + 原子化修改 + 模块化导出」为核心理念完全重构。
+旧代码存档于 `docs/legacy/`。
+
+#### 新增
+- **Prototype IR**（`src/core/ir.js`）：单一 JSON 数据源；实体带 `origin`（生成来源/对应需求/理由）与 `locked`（重新生成时保留）
+- **Store**（`src/core/store.js`）：JSON-Patch 原子修改 + 事务 + 撤销/重做；仿真运行时状态与设计数据分离
+- **生成器切面**（`src/gen/providers/`）：`GeneratorProvider` 契约 + `GenerationPlan` 统一中间产物
+  - 内置规则引擎（离线，含充电宝新国标规则包）
+  - **LLM 生成器 harness**：Anthropic/OpenAI 兼容，目录注入、JSON 校验、错误回喂重试 —— 填 API Key 即用
+- **推理链**：每步生成记录 决策/理由/被放弃备选/置信度，「推理」面板可视化
+- **按模块重新生成**：硬件 / App / 联动 独立重生成，锁定实体保留
+- **模块化导出**（`src/modules/exporters.js`）：9 种独立 JSON（硬件/App/联动/架构BOM/需求/推理链/状态机/固件包/整工程存档）+ 存档回载
+- **元器件检索索引**（`src/domain/library-index.js`）：词法通道 + Embedding 向量化预留切面（`setEmbeddingBackend`）
+- **结构原型预留**（`src/modules/structure.js`）：外壳约束推导已实现，OpenSCAD/KCL 生成路径已定义
+- **无头回归测试**（`tests/test-pipeline.mjs`）：36 项断言覆盖全链路
+- **Demo 即数据**：充电宝 Demo 改为 PRD 文本走真实生成管线（删除 150 行硬编码构建）
+
+#### 修复（从 v1.0 继承的缺陷）
+- 纯文本 transform（如 `CHARGING`）未按字面量处理，显示为 `true`
+- 布尔 payload 在条件门中变 NaN，导致 `==1`/`==0` 同时放行
+- `buildFromPlan` 绑定重复构建的自我修正 hack
+
+#### 变更
+- 全部代码迁移为 ES Modules（`src/` 分层：core/gen/domain/modules/ui），零构建保持不变
+- AGENT.md 重写为「AI Agent 协作与扩展指南」：全部扩展切面 + 设计守则 + 路线图
+- 右侧面板：属性/联动/PRD/**推理**/**导出** 五页签
+
+---
+
 ## [v1.0.0] - 2026-06-25
 
 ### 🎉 首次发布：架构级真实硬件原型平台
