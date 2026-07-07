@@ -1,539 +1,230 @@
-# PROTO//SIM 硬件原型联动验证平台
+# AGENT.md — PROTO//SIM v2.0 协作与扩展指南
 
-## 项目概述
-
-**PROTO//SIM** 是一个从 PRD 到真实固件代码的交互式可视化原型工具，支持拖拽硬件元件、可交互仿真、自动生成状态机和基于真实 SDK 的固件骨架。
-
-### 核心特性
-
-- **真实芯片级拓扑**：显示实际产品中的芯片型号组合（AW313A + HUSB238 + CW2015）
-- **可交互芯片组件**：主控/PD协商/电量计等芯片可实时操作
-- **架构方案库**：内置基础款/旗舰款充电宝完整硬件方案（BOM + 拓扑 + 信号流）
-- **智能代码生成**：引脚分配、内存预算、冲突检测、完整项目结构
-- **多视口布局**：硬件板/手机APP/拓扑图同步显示
-- **PRD 自动解析**：Markdown 需求文档自动生成硬件配置
+> 本文件是 AI Agent（以及人类开发者）改造本项目的**唯一入口文档**。
+> 读完本文件即可：理解数据流、定位任意功能的代码、按预留切面扩展新能力。
 
 ---
 
-## 项目结构
+## 1. 产品定位
+
+**PRD 一键生成硬件原型平台**：导入产品需求文档 → 一键生成可交互的硬件板 / 手机 App / 芯片拓扑 / BOM / 固件骨架，每一步生成都带**推理链**（为什么选它、放弃了什么备选），生成结果可**原子化修改**、可**按模块独立导出 JSON**、可**按模块重新生成**（锁定的部分保留）。
+
+定位边界（来自市场调研，勿偏离）：
+- ✅ **架构层决策工具**（对标 Figma/v0 的心智）：交付选型合理性、交互逻辑、BOM 与共识
+- ❌ **不做电气仿真/布线**（不与 Flux/Quilter 竞争）：不做寄存器级调试、不出 Gerber
+- 首要用户：方案公司售前/FAE、硬件 PM；"生成理由可解释"是信任护城河，永远是第一公民
+
+调研全文（含竞品技术拆解与 10 条技术启示）：
+- `OBVault/调研/2026_07_PRD一键生成硬件原型平台市场调研.md`
+- `OBVault/调研/2026_07_PRD一键生成原型工具竞品技术调研.md`
+
+## 2. 运行与测试
+
+```bash
+# 启动（零构建，纯 ES Modules，必须走 http 服务）
+python3 -m http.server 8090        # 打开 http://localhost:8090
+# 或用 .claude/launch.json 里的 preview 配置
+
+# 无头回归测试（改核心代码后必须跑）
+node tests/test-pipeline.mjs       # 覆盖：生成/patch/撤销/锁定/仿真/固件/导出
+```
+
+## 3. 架构总览
 
 ```
-hardware-prototype-platform/
-├── index.html              # 主页面（多视口布局）
-├── styles.css              # 赛博朋克工业风样式（520行）
-│
-├── library.js              # 设备库（按键/LED/芯片等18种组件）
-├── chipdb.js               # 真实芯片数据库（AW313A/IP5328规格）
-├── architecture.js         # 产品架构方案库（BOM+拓扑+信号流）
-├── engine.js               # 联动引擎（信号总线+事件分发）
-├── prd.js                  # PRD解析+拓扑/状态机/代码生成
-├── codegen_enhanced.js     # 增强代码生成器（引脚分配/冲突检测）
-├── app.js                  # 主控制器（视口管理+渲染+交互）
-│
-├── .claude/
-│   └── launch.json         # 预览服务器配置
-│
-└── docs/
-    ├── AGENT.md            # 本文件（AI Agent 协作指南）
-    └── CHANGELOG.md        # 版本更新日志
+PRD 文本
+   │  provider.generate()            ← 生成器可插拔（切面①）
+   ▼
+GenerationPlan（统一中间产物：组件+绑定+架构+推理链，key 引用）
+   │  pipeline.runGeneration()       ← 校验 → 事务落库，尊重 locked
+   ▼
+Prototype IR（单一 JSON 数据源 · src/core/ir.js）
+   │                                     ├─ 修改：store.apply(patch) / store.tx()（原子化，可撤销）
+   │                                     ├─ 仿真：engine 只写 runtime state（不污染 IR/撤销栈）
+   ▼                                     └─ 渲染：render.js 纯函数 IR→DOM
+模块化输出（切面④）
+   ├─ hardware / app / logic / architecture / requirements / trace  → 独立 JSON
+   ├─ firmware（gen/firmware.js 纯函数派生：引脚分配/冲突/内存预算）
+   └─ structure（预留：modules/structure.js）
 ```
 
----
+```
+src/
+├── main.js                 # 装配入口：注册 provider、接引擎钩子、绑工具栏
+├── core/
+│   ├── ir.js               # ★ IR schema：createProject/makeDevice/makeBinding/makeTraceStep/validateIR
+│   ├── store.js            # ★ 单一数据源：apply(patch)/tx/undo/redo/subscribe + runtime state
+│   └── engine.js           # 联动仿真：emit→bindings→条件门/变换→action
+├── gen/
+│   ├── pipeline.js         # ★ plan→IR 落库（locked 保留、按模块 scope、trace 追加）
+│   ├── firmware.js         # IR→AW31N 固件（引脚分配/冲突检测/内存预算）
+│   └── providers/
+│       ├── registry.js     # ★ Provider 契约 + GenerationPlan schema + validatePlan
+│       ├── rule.js         # 内置规则生成器（离线兜底/地板）
+│       └── llm.js          # LLM 生成器（Anthropic/OpenAI 兼容，校验-回喂重试环）
+├── domain/
+│   ├── components.js       # ★ 组件目录（meta 别名/标签 = 检索与向量化语料）
+│   ├── chips.js            # 真实芯片库（AW313A/IP5328/IP5389 + 外围件 + 代码模板）
+│   ├── architectures.js    # 产品方案库（BOM+拓扑+信号流）+ recommendArchitecture()
+│   ├── library-index.js    # ★ 元器件检索：词法通道 + Embedding 通道（预留切面②）
+│   └── samples.js          # 示例 PRD（Demo 即数据，无硬编码构建）
+├── modules/
+│   ├── exporters.js        # ★ 模块化导出注册表 EXPORTERS
+│   └── structure.js        # 结构原型预留（切面③，已含约束推导）
+└── ui/
+    ├── ops.js              # ★ UI 原子操作层（一切修改收敛为 patch）
+    ├── render.js           # 视口/设备/手机/拓扑渲染（纯函数）+ 交互事件
+    └── panels.js           # 右侧五页签：属性/联动/PRD/推理/导出
+docs/legacy/                # v1.0 原始代码存档（仅供考古，勿引用）
+```
 
-## 核心模块说明
+## 4. 核心概念
 
-### 1. **library.js** — 设备库（552行）
-
-定义了 **18 种可交互组件**，分为 3 大类：
-
-#### 硬件外设（13种）
-- **peripheral**：按键、LED、蜂鸣器、电机、继电器
-- **sensor**：温度、湿度、光照、运动（PIR）
-- **display**：OLED、LCD、数码管
-- **power**：电池组、USB-C、USB-A、4格电量灯
-
-#### 真实芯片（4种）— 🆕 新增
-- **chip_mcu**：主控芯片（AW313A/IP5328/IP5389可选）
-- **chip_pd**：PD协商芯片（HUSB238，可触发电压协商）
-- **chip_gauge**：电量计芯片（CW2015，显示SOC/电压）
-- **chip_sensor**：通用传感器芯片（I2C/SPI接口）
-
-#### 手机 APP 控件（5种）
-- **app_gauge**：仪表盘（显示传感器数值）
-- **app_toggle**：开关（远程控制硬件）
-- **app_log**：事件日志
-- **app_button**：操作按钮
-- **app_status**：状态卡片
-
-**每个组件包含**：
-```javascript
+### 4.1 Prototype IR（唯一事实源）
+```js
 {
-  category: '分类',
-  icon: '图标',
-  name: '名称',
-  size: { w, h },
-  defaultProps: {},      // 默认属性（引脚/型号/参数）
-  defaultState: {},      // 默认状态（开关/数值）
-  events: [],            // 可发出的事件
-  actions: {},           // 可接收的动作
-  render(device) {}      // 渲染函数（返回HTML）
-}
-```
-
----
-
-### 2. **chipdb.js** — 芯片数据库（409行）
-
-存储**真实芯片规格**（从 SDK/Datasheet 提取），聚焦架构层而非寄存器细节。
-
-#### 主控芯片库
-```javascript
-'AW313A': {
-  vendor: 'JIELI 杰理',
-  role: 'BLE SOC + 电源管理',
-  
-  // 架构接口（不涉及具体引脚）
-  interfaces: {
-    power_in: { type: 'USB-C', protocol: 'PD需外挂协商芯片' },
-    battery: { method: '内置充电管理', gauge: '可选外挂I2C电量计' },
-    display: { type: 'I2C', example: 'OLED SSD1306' }
+  schema: 'proto-sim/ir', version: '2.0',
+  meta: { id, name, createdAt, updatedAt },
+  source: { prd: { text, importedAt } },        // PRD 原文永远保留
+  requirements: [{ id:'R1', text, kind }],      // 结构化需求条目（可追溯锚点）
+  viewports: [{ id, type:'hardware|mobile|topology', style, title }],
+  modules: {
+    hardware:     { devices: [Entity] },
+    app:          { platform, widgets: [Entity] },
+    logic:        { bindings: [Binding] },
+    architecture: { schemeId, rationale, alternatives, bom, topology, signal_flows },
+    firmware:     { target:'AW31N', files, report, generatedAt },   // 派生缓存
+    structure:    null,                          // 预留
   },
-
-  // 典型外围芯片方案
-  typical_peripherals: [
-    { name: 'HUSB238', role: 'PD协商', interface: 'I2C' },
-    { name: 'CW2015', role: '电量计', interface: 'I2C' }
-  ],
-
-  // 功能模块
-  functional_blocks: {
-    charge: { features: ['恒流', '恒压', '涓流', '满电检测'] },
-    protection: { features: ['过充', '过放', '过流', '过温'] }
-  }
+  trace: [ReasoningStep],                        // 推理链，只追加不覆盖
 }
 ```
 
-#### 外围器件库
-- **CW2015**：电量计（I2C 0x62）
-- **NTC_10K**：温度传感器（ADC查表）
-- **SSD1306**：OLED显示屏（I2C 128×64）
-- **HUSB238**：PD协商芯片（I2C 0x08）
-- **LED_BAR_4**：4格电量指示灯
+**Entity**（device/widget 同构）：`{ id, type, vpId, x, y, props, origin, locked }`
+- `origin = { by:'generator:rule|generator:llm|user', reqIds:[...], rationale }` —— 每个实体都能回答"我为什么存在"
+- `locked: true` —— 重新生成时保留（用户手工修改的保护机制）
+- 运行时状态（LED 亮灭、SOC 等）**不在 IR 里**，在 `store.runtime`（Map），所以撤销不会撤销仿真、导出的 JSON 永远干净
+
+**ReasoningStep**：`{ stage, title, decision, reasons[], alternatives[{option, whyNot}], confidence, providerId, ts }`
+—— 结构化字段而非自由文本：同时服务 UI 展示、重新生成时的约束继承、需求变更影响追踪。
+
+### 4.2 修改的三层路由（务必遵守）
+1. **属性级修改**：直接 `store.apply(patch)` / `ui/ops.js`，**不经过任何生成器**
+2. **模块级重新生成**：`runGeneration({ scope:'hardware|app|logic' })`，locked 实体保留
+3. **全量重新生成**：`scope:'all'`，同样尊重 locked
+
+所有落库修改必须经过 `store.apply()`（JSON-Patch 风格 ops）或 `store.tx()`（事务），**禁止直接改 `store.get()` 返回的对象**——那会绕过撤销栈与订阅刷新。
+
+### 4.3 GenerationPlan（生成器的统一输出）
+见 `gen/providers/registry.js` 顶部注释。要点：plan 内部用 `key` 互相引用，落库时由 pipeline 换成真实实体 id；`validatePlan()` 不通过的 plan 不允许落库。
 
 ---
 
-### 3. **architecture.js** — 产品架构方案库（193行）🆕
+## 5. 扩展切面（为之后的扩展预留的位置）
 
-定义**完整的硬件方案**（芯片组合 + 拓扑连接 + 信号流），不涉及底层寄存器。
+### 切面① 接入大模型（已就绪，填 Key 即用）
+UI 路径：「推理」页 → 选「大模型生成器」→「⚙ 配置模型」→ 填 vendor/API Key/模型名 → 一键生成。
+harness 已完成：目录注入 prompt（约束生成空间，杜绝幻觉组件）、JSON 容错解析、`validatePlan` + 组件类型合法性检查、**失败带错误清单回喂重试**（v0 AutoFix 模式）。
 
-#### 方案示例：基础款 10000mAh 充电宝
-```javascript
-{
-  name: '基础款 10000mAh 充电宝',
-  capacity: '10000mAh',
-
-  // BOM 清单
-  bom: [
-    { id: 'mcu', name: 'AW313A', role: '主控+电源管理' },
-    { id: 'pd_chip', name: 'HUSB238', role: 'PD协商芯片' },
-    { id: 'gauge', name: 'CW2015', role: '电量计' },
-    { id: 'battery', name: '18650锂电芯×2', role: '电池组(1S2P)' }
-  ],
-
-  // 拓扑节点 + 连接关系
-  topology: {
-    nodes: [
-      { id: 'mcu', label: 'AW313A\n主控SOC', type: 'chip', x: 400, y: 300 },
-      { id: 'pd_chip', label: 'HUSB238\nPD协商', type: 'chip', x: 150, y: 200 }
-    ],
-    edges: [
-      { from: 'usb_c', to: 'pd_chip', protocol: 'USB PD', label: 'PD协商' },
-      { from: 'pd_chip', to: 'mcu', protocol: 'I2C', label: '电压选择' },
-      { from: 'mcu', to: 'battery', protocol: 'Charge', label: '恒流恒压充电' }
-    ]
-  },
-
-  // 场景化信号流
-  signal_flows: [
-    {
-      scenario: '充电流程',
-      steps: [
-        { step: 1, desc: 'USB-C插入', actors: ['usb_c'] },
-        { step: 2, desc: 'HUSB238协商9V', actors: ['pd_chip'] },
-        { step: 3, desc: '主控启动充电', actors: ['mcu', 'battery'] }
-      ]
-    }
-  ]
-}
+**新增自定义生成器**（任何引擎：本地模型/多 Agent/云服务）：
+```js
+// 1. 实现契约（src/gen/providers/my.js）
+export const myProvider = {
+  id: 'my', name: '我的生成器', needsConfig: false,
+  async generate({ prdText, onStatus }) { return /* GenerationPlan */; }
+};
+// 2. 注册（src/main.js）
+registerProvider(myProvider);   // UI 自动出现选项，其余零改动
 ```
+演进方向（见竞品调研启示 7）：把单次 JSON 生成升级为 tool-use 循环
+（`searchParts` / `getReferenceDesigns` / `validateDesign` / `applyPatch`），
+契约不变，只改 `llm.js` 内部。
 
----
-
-### 4. **codegen_enhanced.js** — 增强代码生成器（430行）🆕
-
-#### 核心功能
-1. **智能引脚分配**：根据芯片推荐引脚自动分配，避免冲突
-2. **引脚冲突检测**：检查多设备是否占用同一引脚
-3. **内存预算估算**：计算应用RAM使用量（AW313A总RAM 7KB）
-4. **生成完整项目**：board_config.h + app_config.h + app_main.c
-
-#### 引脚分配策略
-```javascript
-// 基于芯片推荐引脚
-recommend: {
-  led: ['PA2', 'PA3', 'PA4', 'PA7'],
-  button: ['PA5', 'PA6', 'PA8'],
-  adc: ['PA1', 'PA9'],  // NTC/外部传感器
-  i2c: ['PA10(SCL)', 'PA11(SDA)'],  // 硬件I2C0
-  pwm: ['PA12', 'PA13']  // 蜂鸣器/呼吸灯
-}
-```
-
-#### 生成的文件结构
-```c
-/* board_config.h */
-#define TCFG_LED1_PIN       IO_PORTA_02      // PA2
-#define TCFG_BUTTON1_PIN    IO_PORTA_05      // PA5
-#define TCFG_NTC_ADC_CH     AD_CH_IO_PA1     // PA1
-
-/* app_config.h */
-#define SYS_STACK_SIZE      0x600
-#define BT_NK_RAM_SIZE      0x660
-#define LOW_POWER_VOL       2500  // mV
-
-/* app_main.c */
-void app_main(void) {
-    led1_init();
-    battery_init();
-    sys_timer_add(NULL, app_power_scan, 2000);
-}
-```
-
----
-
-### 5. **engine.js** — 联动引擎（156行）
-
-实现设备间的**事件驱动信号总线**。
-
-#### 核心机制
-```javascript
-// 注册绑定规则
-Engine.addBinding({
-  from: 'temp_sensor',     // 源设备
-  event: 'change',         // 触发事件
-  to: 'oled_display',      // 目标设备
-  action: 'setText',       // 执行动作
-  transform: '温度:{v}°C',  // 数据转换
-  condition: '>45'         // 条件门（可选）
+### 切面② 元器件库 Embedding 向量化（一键填充）
+入口：`src/domain/library-index.js`。实现 `EmbeddingBackend` 并注入即启用混合检索：
+```js
+import { setEmbeddingBackend } from './domain/library-index.js';
+await setEmbeddingBackend({
+  id: 'my-embedder',
+  async embed(texts) { /* 调用任意 embedding API，返回归一化向量 number[][] */ }
 });
+// 之后 search('监测电池温度防止过热') 自动 词法+向量 融合排序
+```
+- 语料已备好：每个组件的 `meta.{desc,aliases,tags,realParts}`（`corpusOf(type)`）
+- 演进路线（照 ECLASS 论文实践）：组件"规范化 JSON 属性卡"作为嵌入对象 →
+  LLM 查询重写 → 向量召回 → 硬约束过滤（电压/封装/库存）→ rerank
+- 数据源建议：立创商城 API（`open.lcsc.com`，国内可购性）+ Nexar GraphQL（参数/价格）
+- 「一键填充」= PRD 逐条需求 → `search()` → `ops.addEntity()`，全部积木已在
 
-// 触发事件
-Engine.emit('temp_sensor', 'change', 48);
-// → 判断 48 > 45 → 执行 oled_display.setText('温度:48°C')
+### 切面③ 结构原型（外壳/机械，配合硬件原型）
+入口：`src/modules/structure.js`。技术决策已定（勿走 text-to-mesh 路线）：
+**输出参数化代码（OpenSCAD 或 Zoo KCL）**，保证可再生成、可参数修改。
+- `deriveConstraints(ir)` 已实现：从硬件模块确定性推导板轮廓、USB 开孔、按键/屏透出位
+- 待接入：约束+风格参数 → 生成器产出 OpenSCAD/KCL → 浏览器渲染（openscad-wasm）或 Zoo API
+- IR 挂载点：`ir.modules.structure = { engine, params, constraints, code }`
+- 完成后在 `exporters.js` 注册 `structure` 导出器、在 `panels.js` 加预览即可
+
+### 切面④ 新增模块导出器
+```js
+// src/modules/exporters.js 的 EXPORTERS 表加一项：
+myformat: {
+  name: 'Wokwi 工程', desc: '导出 diagram.json 复用 Wokwi 仿真生态',
+  build: ir => ({ filename: 'diagram.json', data: /* 转换逻辑 */ }),
+},
+// 「导出」面板自动出现卡片，零 UI 改动
 ```
 
-#### 条件门语法
-- `>45` / `<20` / `>=100` / `<=0`
-- 用于安全保护逻辑（过温/低电）
+### 新增组件（元器件/App 控件）
+在 `src/domain/components.js` 的 `HARDWARE` / `APP_WIDGETS` 加一项：
+```js
+gps: {
+  kind: 'hardware', category: 'sensor', icon: '📡', name: 'GPS模块',
+  meta: { desc: 'UART NMEA 定位', aliases: ['gps', '定位', '北斗'], tags: ['sensor','uart'] },
+  size: { w: 120, h: 100 },
+  defaultProps: { iface: 'UART', baud: 9600 },
+  defaultState: { lat: 0, lng: 0 },
+  events: ['fix'],                       // 能发出的事件
+  actions: { set: (c, v) => { ... } },   // 能接收的动作，c = {entity, state, emit, rerender}
+  render(e, s) { return `<div>...</div>`; },  // 复用 styles.css 类名
+},
+```
+- `meta.aliases` 同时驱动：规则生成器 PRD 匹配 + 未来向量化语料，**必须写全中文别名**
+- 组件内**禁止**触碰全局对象，只能用 action ctx —— 这是组件可测试/可替换的前提
+- 加进 `LIBRARY_GROUPS` 对应分组后左侧面板自动出现
+
+### 新增芯片 / 产品方案
+- 芯片：`src/domain/chips.js` 的 `CHIP_DATABASE`（含 `gpio_pins.recommend` 则固件生成器自动用它分配引脚）
+- 方案：`src/domain/architectures.js` 的 `ARCHITECTURES`（bom+topology+signal_flows），
+  并按需扩展 `recommendArchitecture()` 的推荐逻辑；规则/LLM 生成器都会自动读到新方案
+
+### 新增固件生成目标（ESP32/STM32…）
+`src/gen/firmware.js` 目前绑定 AW31N。扩展方法：把 `generateFirmware(ir)` 改为
+`generateFirmware(ir, target)`，按 target 分派到各自的 `genBoardConfig/genAppMain`
+模板集；芯片数据从 `chips.js` 取。UI 只需在导出面板加 target 选择。
 
 ---
 
-### 6. **prd.js** — PRD 解析器（377行）
+## 6. 设计守则（AI Agent 修改代码前必读）
 
-#### 功能流程
-```
-PRD Markdown 文档
-  ↓ 关键词匹配
-设备清单 + 联动规则
-  ↓ 实例化
-project { viewports[], devices[], bindings[] }
-  ↓ 导出
-拓扑图 / 状态机 JSON / 固件代码
-```
+1. **IR 是唯一事实源**：渲染是 IR 的纯函数；任何"改了界面但没改 IR"的实现都是错的
+2. **一切落库修改走 patch/事务**：保证可撤销、可订阅刷新；仿真状态走 `store.stateOf()`
+3. **生成必须可解释**：新生成逻辑必须给每个产物写 `origin.rationale`、给每个决策记 `trace`——没有理由的生成是产品定位级别的回退
+4. **尊重 locked**：任何重新生成/批量操作不得覆盖 `locked:true` 的实体与绑定
+5. **Demo 即数据**：新示例 = `samples.js` 加一段 PRD 文本，禁止手写构建代码
+6. **零构建**：不引入打包器/框架；纯 ES Modules + 原生 DOM；外部依赖只允许通过明确的切面（provider/embedding backend）以 fetch 形式接入
+7. **改核心必跑测试**：`node tests/test-pipeline.mjs` 全绿才算完成
 
-#### PRD 解析示例
-输入：
-```markdown
-# 10000mAh 充电宝
-- USB-C: PD输入
-- 温度传感器: NTC 10K
-- 4格电量灯
-- OLED屏
-```
+## 7. 路线图（按调研优先级排序）
 
-输出：
-- 硬件设备：USB-C、温度传感器、电池、电量灯、OLED
-- 联动规则：温度>45°C → 停止充电 + 蜂鸣告警
-- 拓扑图：芯片级连接关系
-- 固件代码：完整项目结构
+- [ ] **P0 分享即传播**：只读分享链接（IR 序列化进 URL hash 或粘贴到静态托管），对标 Figma 链接在"客户-方案商"间流转
+- [ ] **P0 校验-修复环加深**：I2C 地址冲突、电平匹配、供电预算 ERC（华秋DFM 式"大项/细项+参数模板"组织）
+- [ ] **P1 引脚级连接**：实体加 `pins[]`（name/role/direction），bindings 之外增加电气连接层，向 Wokwi `part:pin` 四元组看齐 → Wokwi 兼容导出
+- [ ] **P1 LLM tool-use 化**：单次 JSON → 工具循环（searchParts/validateDesign/applyPatch）
+- [ ] **P1 新国标合规检查器**：充电宝模板显性卖点（2025-2026 换代窗口）
+- [ ] **P2 元器件库向量化 + 立创商城 API**（切面②）
+- [ ] **P2 结构原型 OpenSCAD 生成**（切面③）
+- [ ] **P2 多方案并行生成对比**（Quilter"多候选+评分"交互）
 
----
+## 8. 版本历史 / 旧代码
 
-### 7. **app.js** — 主控制器（832行）
-
-#### 职责
-- **视口管理**：创建/删除/切换硬件板/手机/拓扑视口
-- **拖拽交互**：从组件库拖拽设备到视口
-- **设备渲染**：调用 `library.js` 的 `render()` 函数
-- **属性编辑**：右侧面板修改设备参数
-- **事件响应**：监听点击/拖动，触发 `Engine.emit()`
-
----
-
-## 数据流架构
-
-```
-┌─────────────┐
-│   PRD 文档   │ (Markdown)
-└──────┬──────┘
-       │ prd.js 解析
-       ↓
-┌─────────────────────────┐
-│  设备清单 + 联动规则      │
-└──────┬──────────────────┘
-       │ 实例化
-       ↓
-┌─────────────────────────┐
-│  project 对象            │
-│  - viewports[]           │
-│  - devices[]             │
-│  - bindings[]            │
-└──────┬──────────────────┘
-       │ app.js 渲染
-       ↓
-┌─────────────────────────┐
-│  DOM + 事件监听          │
-└──────┬──────────────────┘
-       │ 用户交互
-       ↓
-┌─────────────────────────┐
-│  Engine.emit(事件)       │
-└──────┬──────────────────┘
-       │ 匹配规则
-       ↓
-┌─────────────────────────┐
-│  执行动作 + 重新渲染      │
-└──────┬──────────────────┘
-       │ 导出
-       ↓
-┌─────────────────────────┐
-│  拓扑图 / 状态机 / 代码   │
-└─────────────────────────┘
-```
-
----
-
-## 核心概念
-
-### 1. 设备（Device）
-```javascript
-{
-  id: 'led1',              // 唯一标识
-  type: 'led',             // 类型（对应 library.js）
-  props: {                 // 属性（引脚/型号/参数）
-    pin: 'PA2',
-    color: '#00ff88'
-  },
-  state: {                 // 状态（开关/数值）
-    on: false
-  },
-  x: 100, y: 150          // 坐标
-}
-```
-
-### 2. 绑定（Binding）
-```javascript
-{
-  from: 'button1',         // 源设备
-  event: 'click',          // 触发事件
-  to: 'led1',              // 目标设备
-  action: 'toggle',        // 执行动作
-  condition: '',           // 条件门（可选）
-  transform: ''            // 数据转换（可选）
-}
-```
-
-### 3. 视口（Viewport）
-```javascript
-{
-  id: 'vp1',
-  type: 'hardware',        // 类型：hardware / mobile / topology
-  devices: [],             // 该视口内的设备
-  style: 'pcb'             // 手机视口：ios / android / miniapp
-}
-```
-
----
-
-## AI Agent 协作指南
-
-### 适用场景
-
-本平台适合以下协作场景：
-
-#### 1️⃣ **产品需求转硬件方案**
-- **输入**：用户提供充电宝/智能家居/工控设备 PRD
-- **AI 任务**：
-  1. 解析需求 → 识别硬件模块（电池/传感器/显示/通信）
-  2. 选择芯片方案（基础款 vs 旗舰款）
-  3. 生成 BOM 清单 + 拓扑图
-  4. 输出架构设计文档
-
-#### 2️⃣ **芯片选型与对比**
-- **输入**：用户询问"AW313A 和 IP5389 有什么区别？"
-- **AI 任务**：
-  1. 从 `chipdb.js` 提取两款芯片规格
-  2. 对比功能模块（AW313A 需外挂 PD 芯片，IP5389 内置）
-  3. 推荐适用场景（AW313A 适合基础款，IP5389 适合旗舰款）
-
-#### 3️⃣ **代码生成与验证**
-- **输入**：用户要求"生成充电宝固件代码"
-- **AI 任务**：
-  1. 调用 `codegen_enhanced.js` 生成完整项目
-  2. 检查引脚冲突、内存预算
-  3. 输出可编译的 board_config.h + app_main.c
-  4. 标注需要用户核对的部分（引脚/参数）
-
-#### 4️⃣ **故障排查与优化**
-- **输入**：用户反馈"温度传感器不工作"
-- **AI 任务**：
-  1. 检查拓扑连接（NTC → ADC → MCU）
-  2. 检查绑定规则（事件/动作是否匹配）
-  3. 检查引脚分配（是否冲突）
-  4. 提供修复建议
-
-### 协作原则
-
-#### ✅ 应该做的
-1. **基于真实芯片规格**：从 `chipdb.js` 和 `architecture.js` 提取数据
-2. **架构层思考**：关注芯片组合、通信协议、信号流，而非寄存器细节
-3. **验证可行性**：检查引脚冲突、内存预算、功能兼容性
-4. **生成可执行代码**：确保代码符合目标 SDK（如 AW31N）规范
-
-#### ❌ 不应该做的
-1. ~~深入寄存器操作~~：平台聚焦架构层，不涉及 `P3_CHG_CON0` 等寄存器
-2. ~~修改平台核心逻辑~~：除非用户明确要求，否则保持 `engine.js` 等核心模块稳定
-3. ~~忽略硬件约束~~：必须考虑引脚数量、内存限制、通信接口
-
-### 典型对话流程
-
-```
-用户: "我想做一个 20000mAh 双向快充充电宝"
-
-AI: 
-1. 【方案推荐】根据容量和双向快充需求，推荐旗舰方案：
-   - 主控：IP5389（集成 PD 协议 + 电量计）
-   - 显示：SSD1306 OLED（128×32）
-   - 电池：21700 × 3（1S3P）
-   
-2. 【BOM 清单】
-   | 器件 | 型号 | 角色 | 接口 |
-   |------|------|------|------|
-   | 主控 | IP5389 | SOC | - |
-   | 屏幕 | SSD1306 | OLED | I2C |
-   | 电池 | 21700×3 | 电池组 | - |
-
-3. 【拓扑连接】
-   USB-C1 ↔ IP5389 (PD双向) ↔ 电池组
-   IP5389 ↔ SSD1306 (I2C)
-   
-4. 【信号流】
-   充电：USB-C1 → PD协商60W → IP5389充电管理 → 电池
-   放电：电池 → IP5389升压 → USB-C2输出100W
-   显示：IP5389读SOC → OLED显示百分比
-
-5. 【生成代码】已生成 board_config.h + app_main.c
-   ⚠️ 请核对引脚分配（I2C地址 0x3C）
-
-用户: "内存够用吗？"
-
-AI: 
-【内存预算】
-- 系统栈：1536B (0x600)
-- 用户栈：1280B (0x500)
-- BT RAM：4896B
-- 应用数据：384B（6个设备 × 64B）
-- 总计：8096B / 7168B ⚠️ 超出 928B
-
-建议：
-1. 关闭 BLE 功能（节省 4896B）
-2. 或切换到 RAM 更大的芯片
-```
-
----
-
-## 开发指南
-
-### 添加新芯片
-
-1. **在 `chipdb.js` 中定义**
-```javascript
-'ESP32-C3': {
-  vendor: 'Espressif',
-  role: 'WiFi + BLE SOC',
-  interfaces: {
-    power_in: { type: 'USB-C', voltage: '5V' },
-    wireless: { type: 'WiFi 4 + BLE 5.0' }
-  },
-  typical_peripherals: [
-    { name: 'CH340', role: 'USB转串口', interface: 'UART' }
-  ]
-}
-```
-
-2. **在 `library.js` 中添加组件**
-```javascript
-chip_esp32: {
-  category: 'chip',
-  name: 'ESP32-C3',
-  defaultProps: { model: 'ESP32-C3' },
-  render(d) { return `<div class="hw-chip">...</div>`; }
-}
-```
-
-### 添加新产品方案
-
-在 `architecture.js` 中定义：
-```javascript
-'smart_home_gateway': {
-  name: '智能家居网关',
-  bom: [...],
-  topology: { nodes: [...], edges: [...] },
-  signal_flows: [...]
-}
-```
-
-### 调试技巧
-
-```javascript
-// 浏览器 Console
-window.project                    // 查看当前项目对象
-window.Engine.bindings            // 查看所有绑定规则
-window.ProductArchitecture.listArchitectures()  // 列出所有方案
-window.ChipDB.getChipSpec('AW313A')            // 查看芯片规格
-```
-
----
-
-## 版本历史
-
-详见 [CHANGELOG.md](./CHANGELOG.md)
-
----
-
-## 许可证
-
-MIT License © 2026
-
----
-
-## 联系方式
-
-- **项目地址**：`/Users/linxiansheng/hardware-prototype-platform/`
-- **参考 SDK**：AW31N SDK (`/Users/linxiansheng/Desktop/研发ai优化项目/AW31N_sdk_release_v1.3.0_2026.01.15 V1/AW31N`)
-- **Obsidian 调研目录**：`/Users/linxiansheng/Library/Mobile Documents/iCloud~md~obsidian/Documents/OBVault/调研/`
-
----
-
-**更新日期**：2026-06-25  
-**文档版本**：v1.0.0
+- v2.0 重构说明见 `CHANGELOG.md`；v1.0 单文件架构代码存档于 `docs/legacy/`（勿引用，仅考古）

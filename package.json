@@ -1,0 +1,11 @@
+{
+  "name": "proto-sim",
+  "version": "2.0.0",
+  "description": "PRD 一键生成硬件原型平台（零构建，纯 ES Modules）",
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8090",
+    "test": "node tests/test-pipeline.mjs"
+  },
+  "license": "MIT"
+}
